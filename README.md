@@ -47,6 +47,7 @@ pihole-times [host]
 
 - 🏠 Default host: `10.0.1.3` (edit the `H=` line, or pass the host as an argument)
 - ⏹️ Press `Ctrl+C` to stop
+- 📌 A fixed header stays on top (host, Pi-hole version, blocking state, totals, % blocked, % cache, average reply time, upstreams, clients, gravity size) and refreshes every ~5 s
 - 📐 Columns adapt to the terminal width (client, upstream, full status, reply type) and re-adjust on resize
 
 ## 🎨 Colors
@@ -56,6 +57,7 @@ pihole-times [host]
 | 🟢 `FWD` | green | forwarded to an upstream |
 | 🔵 `CACHE` / `STALE` | cyan | answered from cache |
 | 🔴 `BLOCK` | red | blocked by a list or regex |
+| 🟣 `CLIENT` | magenta | who asked |
 | ⚪ reply time ≤ 30 ms | light grey | fast |
 | 🟡 reply time > 30 ms | yellow | slowish |
 | 🔴 reply time > 100 ms | red | slow |
