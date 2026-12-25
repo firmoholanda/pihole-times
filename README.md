@@ -47,20 +47,26 @@ pihole-times [host]
 
 - 🏠 Default host: `10.0.1.3` (edit the `H=` line, or pass the host as an argument)
 - ⏹️ Press `Ctrl+C` to stop
-- 📌 A fixed header stays on top (host, Pi-hole version, blocking state, totals, % blocked, % cache, average reply time, upstreams, clients, gravity size) and refreshes every ~5 s
+- 📌 A fixed header stays on top (host, Pi-hole version, totals, % blocked, % cache, average reply time, upstreams) and refreshes every ~5 s
+- 🧾 One line per query (long domains end with `…`), the last 30 queries visible
 - 📐 Columns adapt to the terminal width (client, upstream, full status, reply type) and re-adjust on resize
 
-## 🎨 Colors
+## 🎨 Themes
 
-| Item | Color | Meaning |
+Three color themes, in the terminal and on the web page:
+
+| Theme | Look | Use |
 |---|---|---|
-| 🟢 `FWD` | green | forwarded to an upstream |
-| 🔵 `CACHE` / `STALE` | cyan | answered from cache |
-| 🔴 `BLOCK` | red | blocked by a list or regex |
-| 🟣 `CLIENT` | magenta | who asked |
-| ⚪ reply time ≤ 30 ms | light grey | fast |
-| 🟡 reply time > 30 ms | yellow | slowish |
-| 🔴 reply time > 100 ms | red | slow |
+| 🌫️ `calm` (default) | soft greys, color only for highlights | easy on the eyes all day |
+| ✈️ `cockpit` | glass-cockpit palette on black | green = normal, cyan = reference, amber = caution, red = alert, magenta = client |
+| 🖥️ `classic` | the original colors | |
+
+```bash
+PIHOLE_TIMES_THEME=cockpit pihole-times     # or classic
+# web: http://<pihole-address>/times/?theme=cockpit   (or ?theme=classic)
+```
+
+Highlights in every theme: reply time `> 30 ms` (amber/yellow), `> 100 ms` (red), blocked queries, and `blocking disabled` (red). A reply of zero is shown as `-----`.
 
 ## 🌐 Web version
 
@@ -72,7 +78,7 @@ The same live view in your browser, served by the Pi-hole itself and available o
 
 *📷 Demo data (generic names), not real traffic.*
 
-Features: the same header and colors, the last 100 queries, ⏸️ pause, 🔎 filter (client, domain, state), a 2-line card layout on phones, polling that stops while the tab is hidden. All text is inserted with `textContent` (no `innerHTML`).
+Features: the same header and themes, the last 30 queries, one line per query (long domains end with `…`, full name on hover), a compact layout on phones, a `log age` counter (time since the oldest log entry), and polling that stops while the tab is hidden. All text is inserted with `textContent` (no `innerHTML`).
 
 ### 📲 Install on the Pi-hole (v6)
 
