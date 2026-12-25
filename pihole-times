@@ -1,0 +1,31 @@
+#!/bin/bash
+# Tail ao vivo do Pi-hole, uma linha por consulta (nunca quebra), com tempo de resposta (ms). Lê a API v6 (/api/queries).
+# Uso: pihole-times [host]   (por defeito 10.0.1.3). Ctrl+C para sair. Não altera nada no Pi-hole.
+# Expansível: a largura do terminal é relida a cada segundo (reage ao redimensionar).
+#   <90 cols: hora ms estado tipo cliente(10) domínio | >=90: cliente(16) | >=110: +upstream | >=130: estado por extenso, cliente(24) | >=150: +tipo de resposta
+H=${1:-10.0.1.3}
+last=$(date +%s.%N)
+while true; do
+  W=$( { stty size </dev/tty; } 2>/dev/null | awk '{print $2}'); [ -z "$W" ] && W=${COLUMNS:-$(tput cols 2>/dev/null)}; [ -z "$W" ] && W=100
+  curl -s -m5 "http://$H/api/queries?from=$last&length=500" | jq -r --argjson l "$last" '
+    [.queries[] | select(.time > $l)] | sort_by(.time)[] |
+    [(.time|floor|strftime("%H:%M:%S")), .type, .domain, ((.client.name // .client.ip) | sub("\\.home$";"")), .status, ((.upstream // "-") | sub("#53$";"")),
+     (if .reply.time then ((.reply.time*10000|round)/10|tostring) else "-" end), (.reply.type // "-")] | @tsv' |
+  awk -F'\t' -v W="$W" '{
+    s=$5; c="\033[0;90m"; a=s
+    if (s ~ /GRAVITY|REGEX|DENYLIST|BLACKLIST|DENIED|EXTERNAL_BLOCKED/) { c="\033[0;31m"; if (W<130) a="BLOCK" }
+    else if (s ~ /CACHE/) { c="\033[0;36m"; if (W<130) a=(s=="CACHE_STALE"?"STALE":"CACHE") }
+    else if (s ~ /FORWARDED|RETRIED/) { c="\033[0;32m"; if (W<130) a="FWD" }
+    sw=(W>=130?15:5)
+    cw=(W<90?10:(W<130?16:24))
+    ms=($7=="-"?"-":$7 "ms"); mc="\033[38;5;250m"; if ($7+0>100) mc="\033[1;31m"; else if ($7+0>30) mc="\033[1;33m"
+    cn=$4; if (length(cn)>cw) cn=substr(cn,1,cw-1) "…"
+    extra=""; ex=0
+    if (W>=110) { up=($6=="-"?"":$6); extra=extra sprintf("%-15s ", up); ex+=16 }
+    if (W>=150) { extra=extra sprintf("%-8s ", ($8=="-"?"":$8)); ex+=9 }
+    room=W-(8+1+8+1+sw+1+5+1+cw+1)-ex-1; if (room<12) room=12
+    d=$3; if (length(d)>room) { t=int(room*0.35); h=room-t-1; d=substr(d,1,h) "…" substr(d,length(d)-t+1) }
+    printf "%s %s%8s\033[0m %s%-*s\033[0m %-5s %-*s \033[0;90m%s\033[0m%s\n", $1, mc, ms, c, sw, a, $2, cw, cn, extra, d }'
+  nl=$(curl -s -m5 "http://$H/api/queries?length=1" | jq -r '.queries[0].time // empty'); [ -n "$nl" ] && last=$nl
+  sleep 1
+done
