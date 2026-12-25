@@ -6,6 +6,10 @@
 
 ⚡ Live tail of Pi-hole v6 queries, **one line per query**, with the **reply time in ms**. It reads the Pi-hole API (`/api/queries`) and never changes anything on the Pi-hole.
 
+![pihole-times screenshot](docs/screenshot.png)
+
+*📷 Demo data (generic names), not real traffic.*
+
 ## 🚀 Usage
 
 ```bash
