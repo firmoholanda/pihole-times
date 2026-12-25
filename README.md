@@ -62,6 +62,41 @@ pihole-times [host]
 | 🟡 reply time > 30 ms | yellow | slowish |
 | 🔴 reply time > 100 ms | red | slow |
 
+## 🌐 Web version
+
+The same live view in your browser, served by the Pi-hole itself and available only on your local network.
+
+| Desktop | Mobile |
+|---|---|
+| ![web desktop](docs/web-desktop.png) | <img src="docs/web-mobile.png" width="260" alt="web mobile"> |
+
+*📷 Demo data (generic names), not real traffic.*
+
+Features: the same header and colors, the last 100 queries, ⏸️ pause, 🔎 filter (client, domain, state), a 2-line card layout on phones, polling that stops while the tab is hidden. All text is inserted with `textContent` (no `innerHTML`).
+
+### 📲 Install on the Pi-hole (v6)
+
+```bash
+# 1. Copy the page into the Pi-hole web root
+sudo mkdir -p /var/www/html/times
+sudo cp web/index.html /var/www/html/times/index.html
+
+# 2. Let the Pi-hole web server serve files outside /admin (keep a backup of the config first)
+sudo cp /etc/pihole/pihole.toml /etc/pihole/pihole.toml.bak
+sudo pihole-FTL --config webserver.serve_all true
+```
+
+Then open `http://<pihole-address>/times/`.
+
+- ⚠️ Anyone on your network can open the page and see which devices ask for which domains. Do not expose it to the internet.
+- 🔁 It survives reboots (the setting lives in `pihole.toml`). Pi-hole updates only replace `/admin`.
+- ↩️ To undo it:
+
+```bash
+sudo rm -r /var/www/html/times
+sudo pihole-FTL --config webserver.serve_all false
+```
+
 ## 📦 Requirements
 
 `bash`, `curl`, `jq`, `awk` and a Pi-hole v6 whose API is reachable without authentication from your network.

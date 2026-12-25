@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pihole-times</title>
+<style>
+:root{--bg:#1e1e1e;--fg:#4EAA25;--grey:#8a8a8a;--lg:#bcbcbc;--cyan:#22b8cf;--red:#e5484d;--mag:#c678dd;--yel:#f5c542;--blue:#5aa9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 Menlo,Consolas,monospace}
+#top{position:sticky;top:0;background:var(--bg);padding:10px 14px 0;z-index:2}
+#l1{font-weight:600}#l2,#l3{color:var(--grey)}.sep{color:var(--grey)}
+.ctl{margin:6px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ctl input,.ctl button{background:#2a2a2a;color:#ddd;border:1px solid #444;border-radius:4px;padding:3px 8px;font:inherit}
+table{border-collapse:collapse;width:100%}
+th{position:sticky;top:var(--th,110px);background:var(--bg);color:var(--grey);text-align:left;font-weight:400;border-bottom:1px solid var(--grey);padding:2px 8px 2px 14px;white-space:nowrap}
+td{padding:0 8px 0 14px;white-space:nowrap}td.dom{white-space:normal;word-break:break-all;color:var(--fg)}
+.t{color:var(--grey)}.ms{text-align:right;color:var(--lg)}.ms.y{color:var(--yel);font-weight:600}.ms.r{color:var(--red);font-weight:600}
+.s-fwd{color:var(--fg)}.s-cache{color:var(--cyan)}.s-block{color:var(--red)}.s-other{color:var(--grey)}
+.cl{color:var(--mag)}.up{color:var(--grey)}
+@media(max-width:900px){.hide-w{display:none}}
+@media(max-width:600px){
+ body{font-size:13px}
+ #top{position:static;padding:8px 12px 0}#l2,#l3{word-break:break-word}
+ .hide-n{display:none}
+ table,tbody{display:block}thead{display:none}
+ tr{display:grid;grid-template-columns:8ch 8ch 1fr;column-gap:12px;padding:5px 12px;border-bottom:1px solid #2a2a2a}
+ td{padding:0}td.ms{text-align:left}
+ td.cl{grid-column:1/3}td.dom{grid-column:3;white-space:normal;word-break:break-all}
+}
+</style></head><body>
+<div id="top">
+ <div id="l1">pihole-times</div><div id="l2"></div><div id="l3"></div>
+ <div class="ctl"><button id="pause">Pause</button><input id="flt" placeholder="filter (client, domain, state)" size="30"><span id="st" class="sep"></span></div>
+</div>
+<table><thead><tr id="thr"><th>TIME</th><th style="text-align:right">REPLY</th><th>STATE</th><th class="hide-n">TYPE</th><th>CLIENT</th><th class="hide-w">UPSTREAM</th><th class="hide-w">ANSWER</th><th>DOMAIN</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),MAX=100;
+let last=Date.now()/1000-30,paused=false,filt="";
+function span(cls,txt){const s=document.createElement("span");if(cls)s.className=cls;s.textContent=txt;return s}
+function td(cls,txt){const c=document.createElement("td");if(cls)c.className=cls;c.textContent=txt;return c}
+async function j(p){const r=await fetch(p,{cache:"no-store"});if(!r.ok)throw new Error(p+" "+r.status);return r.json()}
+function stClass(s){return /GRAVITY|REGEX|DENYLIST|BLACKLIST|DENIED|EXTERNAL_BLOCKED/.test(s)?"s-block":/CACHE/.test(s)?"s-cache":/FORWARDED|RETRIED/.test(s)?"s-fwd":"s-other"}
+function msClass(v){return v>100?"r":v>30?"y":""}
+function line(parent,items){parent.replaceChildren();items.forEach((it,i)=>{if(i)parent.append(span("sep"," | "));parent.append(span(it[1],it[0]))})}
+async function header(){
+ if(document.hidden)return;
+ try{
+  const[S,B,U,V,Q]=await Promise.all([j("/api/stats/summary"),j("/api/dns/blocking"),j("/api/config/dns/upstreams"),j("/api/info/version"),j("/api/queries?length=100")]);
+  const t=S.queries.total||1,rs=Q.queries.map(q=>q.reply&&q.reply.time).filter(x=>x!=null),avg=rs.length?rs.reduce((a,b)=>a+b,0)/rs.length*1000:null;
+  const l1=$("l1");l1.textContent=["pihole-times",location.hostname,"Pi-hole "+V.version.core.local.version].concat(B.blocking==="enabled"?[]:["blocking "+B.blocking]).join(" | ");l1.style.color=B.blocking==="enabled"?"var(--fg)":"var(--red)";
+  const l2=$("l2");l2.replaceChildren();
+  const parts=[[S.queries.total+" queries","var(--blue)"],[(Math.round(S.queries.percent_blocked*10)/10)+"% blocked","var(--red)"],[Math.round(S.queries.cached/t*100)+"% cache","var(--cyan)"],
+   ["avg "+(avg==null?"-":Math.round(avg*10)/10)+" ms",avg>100?"var(--red)":avg>30?"var(--yel)":"var(--fg)"],[(Math.round(S.queries.frequency*10)/10)+" q/s","var(--mag)"]];
+  parts.forEach((p,i)=>{if(i)l2.append(span("sep"," | "));const s=span("",p[0]);s.style.color=p[1];l2.append(s)});
+  $("l3").textContent="upstreams: "+(U.config.dns.upstreams||[]).join(" ");
+  document.documentElement.style.setProperty("--th",$("top").offsetHeight+"px");
+ }catch(e){$("st").textContent="header: "+e.message}
+}
+function addRow(q){
+ const tb=$("rows"),tr=document.createElement("tr"),st=q.status||"",cn=(q.client&&(q.client.name||q.client.ip)||"").replace(/\.home$/,""),rt=q.reply&&q.reply.time,ms=rt==null?null:Math.round(rt*10000)/10;
+ const d=new Date(q.time*1000);
+ tr.append(td("t",d.toTimeString().slice(0,8)));
+ const m=td("ms "+(ms==null?"":msClass(ms)),ms==null?"-":ms+"ms");tr.append(m);
+ tr.append(td(stClass(st),st));tr.append(td("hide-n",q.type||""));tr.append(td("cl",cn));
+ tr.append(td("up hide-w",(q.upstream||"").replace(/#53$/,"")));tr.append(td("up hide-w",(q.reply&&q.reply.type)||""));tr.append(td("dom",q.domain||""));
+ tr.dataset.k=(cn+" "+(q.domain||"")+" "+st).toLowerCase();if(filt&&!tr.dataset.k.includes(filt))tr.hidden=true;
+ tb.prepend(tr);while(tb.children.length>MAX)tb.lastChild.remove();
+}
+async function tick(){
+ if(paused||document.hidden)return;
+ try{
+  const r=await j("/api/queries?from="+last+"&length=100"),qs=r.queries.filter(q=>q.time>last).sort((a,b)=>a.time-b.time);
+  qs.forEach(addRow);const n=await j("/api/queries?length=1");if(n.queries[0])last=n.queries[0].time;
+  $("st").textContent="live "+new Date().toTimeString().slice(0,8);
+ }catch(e){$("st").textContent="error: "+e.message}
+}
+$("pause").onclick=()=>{paused=!paused;$("pause").textContent=paused?"Resume":"Pause";if(!paused)last=Date.now()/1000-1};
+$("flt").oninput=e=>{filt=e.target.value.toLowerCase();[...$("rows").children].forEach(tr=>tr.hidden=!!filt&&!tr.dataset.k.includes(filt))};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){last=Math.min(last,Date.now()/1000);header();tick()}});header();setInterval(header,5000);tick();setInterval(tick,1000);
+</script></body></html>
