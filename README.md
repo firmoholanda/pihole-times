@@ -10,6 +10,35 @@
 
 *📷 Demo data (generic names), not real traffic.*
 
+## 🛠️ Install
+
+```bash
+# 1. Get the script
+git clone https://github.com/firmoholanda/pihole-times.git ~/tools/pihole-times
+chmod +x ~/tools/pihole-times/pihole-times
+
+# 2. Add it to your PATH
+#    Linux (bash):          ~/.bashrc
+#    macOS (zsh, default):  ~/.zshrc
+echo 'export PATH="$HOME/tools/pihole-times:$PATH"' >> ~/.zshrc   # use ~/.bashrc on Linux
+source ~/.zshrc                                                    # use ~/.bashrc on Linux
+```
+
+Prefer an alias? Use this instead of the `PATH` line:
+
+```bash
+echo "alias pihole-times='$HOME/tools/pihole-times/pihole-times'" >> ~/.zshrc   # or ~/.bashrc
+```
+
+## ▶️ Start
+
+```bash
+pihole-times              # uses the default host
+pihole-times 192.168.1.2  # or pass your Pi-hole address
+```
+
+Press `Ctrl+C` to stop.
+
 ## 🚀 Usage
 
 ```bash
@@ -34,3 +63,8 @@ pihole-times [host]
 ## 📦 Requirements
 
 `bash`, `curl`, `jq`, `awk` and a Pi-hole v6 whose API is reachable without authentication from your network.
+
+```bash
+brew install jq           # macOS (curl and awk are already there)
+sudo apt install curl jq  # Debian / Ubuntu
+```
