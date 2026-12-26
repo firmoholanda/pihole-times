@@ -1,0 +1,11 @@
+#!/bin/sh
+# times-avg: average reply time of ALL queries since the oldest log entry ("log age").
+# Reads the FTL database read-only and writes /var/www/html/times/avg.json (used by pihole-times and by /times/).
+API=http://127.0.0.1; OUT=/var/www/html/times/avg.json; DB=/etc/pihole/pihole-FTL.db
+total=$(curl -s -m5 "$API/api/queries?length=1" | jq -r '.recordsTotal // 0')
+[ "${total:-0}" -gt 0 ] || exit 0
+t0=$(curl -s -m5 "$API/api/queries?start=$((total-1))&length=1" | jq -r '.queries[0].time // empty')
+[ -n "$t0" ] || exit 0
+row=$(sqlite3 -readonly "$DB" "select count(*), coalesce(round(avg(reply_time)*1000,3),0) from query_storage where reply_time is not null and timestamp >= cast($t0 as integer)" 2>/dev/null) || exit 0
+cnt=${row%%|*}; avg=${row##*|}
+tmp=$(mktemp /var/www/html/times/.avg.XXXXXX) && printf '{"avg_ms":%s,"count":%s,"since":%s,"updated":%s}\n' "$avg" "$cnt" "$t0" "$(date +%s)" > "$tmp" && chmod 644 "$tmp" && mv "$tmp" "$OUT"

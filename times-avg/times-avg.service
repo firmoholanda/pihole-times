@@ -1,0 +1,6 @@
+[Unit]
+Description=times-avg: average reply time since the start of the log
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/times-avg
+Nice=10

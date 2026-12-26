@@ -27,18 +27,40 @@ case "${PIHOLE_TIMES_THEME:-calm}" in
  ;;
 esac
 last=$(date +%s.%N)
-HL=4   # linhas fixas do cabeçalho
+HL=4   # linhas fixas do cabeçalho (3 + linhas dos upstreams; recalculado em calc_hl)
+UL=1; UL1=""; UL2=""; SHOWC=0
 hdr_data=""
 getsize() { read -r ROWS COLS < <( { stty size </dev/tty; } 2>/dev/null); [ -z "$COLS" ] && COLS=${COLUMNS:-$(tput cols 2>/dev/null)}; [ -z "$COLS" ] && COLS=100; [ -z "$ROWS" ] && ROWS=${LINES:-$(tput lines 2>/dev/null)}; [ -z "$ROWS" ] && ROWS=30; }
 fetch_hdr() {
   local S B U V R
   S=$(curl -s -m4 "http://$H/api/stats/summary")
   B=$(curl -s -m4 "http://$H/api/dns/blocking" | jq -r '.blocking // "?"')
-  U=$(curl -s -m4 "http://$H/api/config/dns/upstreams" | jq -r '.config.dns.upstreams // [] | join(" ")')
+  # upstreams ordenados por uso (mais usado primeiro; sem uso no fim, ordem da config)
+  U=$(curl -s -m4 "http://$H/api/config/dns/upstreams" | jq -r --argjson st "$(curl -s -m4 "http://$H/api/stats/upstreams" | jq -c '[.upstreams[]?|select(.port!=-1)|{key:.ip,value:.count}]|from_entries' 2>/dev/null || echo '{}')" '($st // {}) as $c | (.config.dns.upstreams // []) | sort_by(-($c[sub("#.*$";"")] // 0)) | join(" ")')
   V=$(curl -s -m4 "http://$H/api/info/version" | jq -r '.version.core.local.version // "?"')
-  R=$(curl -s -m4 "http://$H/api/queries?length=100" | jq -r '[.queries[]|.reply.time|select(.!=null)] | if length>0 then ((add/length*10000|round)/10|tostring) else "-" end')
+  # média desde o início do log ("log age"), calculada na VM por times-avg (DB só-leitura, a cada minuto)
+  R=$(curl -s -m4 "http://$H/times/avg.json" | jq -r 'if .avg_ms != null then ((.avg_ms*10|round)/10|tostring) else empty end' 2>/dev/null)
+  [ -z "$R" ] && R=$(curl -s -m4 "http://$H/api/queries?length=100" | jq -r '[.queries[]|.reply.time|select(.!=null)] | if length>0 then ((add/length*10000|round)/10|tostring) else "-" end')
   hdr_data=$(echo "$S" | jq -r --arg b "$B" --arg u "$U" --arg v "$V" --arg r "$R" --arg h "$H" '
     "\($b)|\($h)|Pi-hole \($v)|\(.queries.total) queries|\((.queries.percent_blocked*10|round)/10)% blocked|\(((.queries.cached/(if .queries.total>0 then .queries.total else 1 end))*100|round))% cache|avg \($r) ms|\((.queries.frequency*10|round)/10) q/s|\(.clients.active) clients|\(.gravity.domains_being_blocked) gravity|\($u)"')
+}
+calc_hl() {
+  # upstreams: só 1 linha; se houver mais, termina em "…". HL = 4.
+  local W=$COLS up="${hdr_data##*|}" pre="upstreams: " cand w idx=0 n
+  local -a ws; read -ra ws <<<"$up"; n=${#ws[@]}
+  UL1="$pre"; UL2=""; UL=1
+  local first=1
+  while [ $idx -lt $n ]; do
+    w="${ws[$idx]}"; if [ $first = 1 ]; then cand="$UL1$w"; else cand="$UL1 $w"; fi
+    [ ${#cand} -le $W ] || break
+    UL1="$cand"; first=0; idx=$((idx+1))
+  done
+  if [ $idx -lt $n ]; then   # não cabe tudo numa linha: corta e termina em "…"
+    while [ ${#UL1} -gt ${#pre} ] && [ $((${#UL1}+2)) -gt $W ]; do UL1="${UL1% *}"; done
+    UL1="$UL1 …"
+  fi
+  [ ${#UL1} -gt $W ] && UL1="${UL1:0:$W}"
+  HL=$((3+UL))
 }
 draw_hdr() {
   [ -z "$hdr_data" ] && return
@@ -51,8 +73,14 @@ draw_hdr() {
   local sw cw
   if [ $W -ge 130 ]; then sw=15; else sw=5; fi
   if [ $W -lt 60 ]; then cw=6; elif [ $W -lt 90 ]; then cw=10; elif [ $W -lt 130 ]; then cw=16; else cw=24; fi
-  local cols; cols=$(printf '%-8s %8s %-*s %-5s %-*s ' TIME REPLY $sw STATE TYPE $cw CLIENT)
-  [ $W -ge 110 ] && cols="$cols$(printf '%-15s ' UPSTREAM)"
+  local CL=CLIENT; SHOWC=0
+  if [ $W -lt 110 ]; then   # ecrã pequeno: upstream primeiro; o client só entra se sobrar espaço para o domínio
+    CL=UPSTREAM; if [ $W -lt 60 ]; then cw=13; else cw=15; fi
+    SHOWC=0   # ecrã estreito: sem client, o domínio tem prioridade
+  fi
+  local cols; cols=$(printf '%-8s %8s %-*s %-5s %-*s ' TIME REPLY $sw STATE TYPE $cw $CL)
+  [ $W -ge 110 ] && cols="$cols$(printf '%-15s ' '    UPSTREAM')"
+  [ "$SHOWC" = 1 ] && cols="$cols$(printf '%-10s ' CLIENT)"
   [ $W -ge 150 ] && cols="$cols$(printf '%-8s ' ANSWER)"
   cols="${cols}DOMAIN"
   printf '\0337'
@@ -69,15 +97,17 @@ draw_hdr() {
     out2="$out2${cols2[$i]}$t"; used=$((used+add))
   done
   printf '\033[2;1H\033[2K%b\033[0m' "$out2"
-  local ul="upstreams: " uv="$up"; [ $((${#ul}+${#uv})) -gt $W ] && uv="${uv:0:$((W>${#ul}?W-${#ul}:0))}"
-  printf '\033[3;1H\033[2K%b%s%b%s\033[0m' "$hUPL" "${ul:0:$W}" "$hUPV" "$uv"
-  local pre post; pre=$(printf '%-8s %8s %-*s %-5s ' TIME REPLY $sw STATE TYPE); post=$(printf '%-*s ' $cw CLIENT)
+  local ul="upstreams: "
+  printf '\033[3;1H\033[2K%b%s%b%s\033[0m' "$hUPL" "$ul" "$hUPV" "${UL1:${#ul}}"
+  [ "$UL" = 2 ] && printf '\033[4;1H\033[2K%b%s\033[0m' "$hUPV" "$UL2"
+  local pre post; pre=$(printf '%-8s %8s %-*s %-5s ' TIME REPLY $sw STATE TYPE); post=$(printf '%-*s ' $cw $CL)
   local rest="${cols:$((${#pre}+${#post}))}"
-  printf '\033[4;1H\033[2K%b%s\033[0m%b%s\033[0m%b%s\033[0m' "$hTIT" "${pre:0:$W}" "$hTIT" "$(printf '%s' "$post" | cut -c1-$((W>${#pre}?W-${#pre}:0)))" "$hTIT" "$(printf '%-*s' $((W>${#pre}+${#post}?W-${#pre}-${#post}:0)) "$rest" | cut -c1-$((W>${#pre}+${#post}?W-${#pre}-${#post}:0)))"
+  printf "\033[${HL};1H\033[2K"; printf '%b%s\033[0m%b%s\033[0m%b%s\033[0m' "$hTIT" "${pre:0:$W}" "$hTIT" "$(printf '%s' "$post" | cut -c1-$((W>${#pre}?W-${#pre}:0)))" "$hTIT" "$(printf '%-*s' $((W>${#pre}+${#post}?W-${#pre}-${#post}:0)) "$rest" | cut -c1-$((W>${#pre}+${#post}?W-${#pre}-${#post}:0)))"
   printf '\0338'
 }
 setup_term() {
-  BOT=$ROWS; [ $((ROWS-HL)) -gt 30 ] && BOT=$((HL+30))
+  calc_hl
+  BOT=$ROWS; [ $((ROWS-HL)) -gt 50 ] && BOT=$((HL+50))   # enche a altura do terminal, no máximo 50 linhas
   printf '\033[2J\033[%d;%dr\033[%d;1H' $((HL+1)) $BOT $BOT
   draw_hdr
 }
@@ -90,28 +120,32 @@ while true; do
   getsize; W=$COLS
   if [ $USE_HDR = 1 ]; then
     if [ "$ROWS" != "$PR" ] || [ "$COLS" != "$PC" ]; then PR=$ROWS; PC=$COLS; setup_term; fi
-    if [ $((tick % 5)) -eq 0 ]; then fetch_hdr; draw_hdr; fi
+    if [ $((tick % 5)) -eq 0 ]; then fetch_hdr; oldHL=$HL; calc_hl; if [ $HL != $oldHL ]; then setup_term; else draw_hdr; fi; fi
     tick=$((tick+1))
   fi
   curl -s -m5 "http://$H/api/queries?from=$last&length=30" | jq -r --argjson l "$last" '
     [.queries[] | select(.time > $l)] | sort_by(.time)[] |
     [(.time|floor|strftime("%H:%M:%S")), .type, .domain, ((.client.name // .client.ip) | sub("\\.home$";"")), .status, ((.upstream // "-") | sub("#53$";"")),
      (if .reply.time then ((.reply.time*10000|round)/10|tostring) else "-" end), (.reply.type // "-")] | @tsv' |
-  awk -F'\t' -v W="$W" -v cT="$cT" -v cY="$cY" -v cD="$cD" -v cC="$cC" -v cU="$cU" -v sF="$sFWD" -v sC="$sCACHE" -v sB="$sBLOCK" -v sO="$sOTHER" -v mO="$mOK" -v mW="$mWARN" -v mB="$mBAD" -v mZ="$mZERO" -v R="$R" '{
+  awk -F'\t' -v W="$W" -v cT="$cT" -v cY="$cY" -v cD="$cD" -v cC="$cC" -v cU="$cU" -v sF="$sFWD" -v sC="$sCACHE" -v sB="$sBLOCK" -v sO="$sOTHER" -v mO="$mOK" -v mW="$mWARN" -v mB="$mBAD" -v mZ="$mZERO" -v R="$R" -v showc="$SHOWC" '{
     s=$5; c=sO; a=s
     if (s ~ /GRAVITY|REGEX|DENYLIST|BLACKLIST|DENIED|EXTERNAL_BLOCKED/) { c=sB; if (W<130) a="BLOCK" }
     else if (s ~ /CACHE/) { c=sC; if (W<130) a=(s=="CACHE_STALE"?"STALE":"CACHE") }
     else if (s ~ /FORWARDED|RETRIED/) { c=sF; if (W<130) a="FWD" }
     sw=(W>=130?15:5)
     cw=(W<60?6:(W<90?10:(W<130?16:24)))
-    ms=($7=="-"?"-":(($7+0)==0?"-----":sprintf("%.1fms",$7))); mc=mO; if ($7=="-" || ($7+0)==0) mc=mZ; else if ($7+0>100) mc=mB; else if ($7+0>30) mc=mW
-    cn=$4; if (length(cn)>cw) cn=substr(cn,1,cw-1) "…"
+    ms=(($7=="-"||($7+0)==0)?"   -    ":sprintf("%.1fms",$7)); mc=mO; if ($7=="-" || ($7+0)==0) mc=mZ; else if ($7+0>100) mc=mB; else if ($7+0>30) mc=mW
+    ccol=cC; cn=$4
+    if (W<110) { cw=(W<60?13:15); ccol=cU; cn=$6; if (length(cn)>cw) cn=substr(cn,1,cw-1) "…"; cn=sprintf("%*s%s", int((cw-length(cn))/2), "", cn) }   # ecrã pequeno: upstream em vez de client
+    if (length(cn)>cw) cn=substr(cn,1,cw-1) "…"
     extra=""; ex=0
-    if (W>=110) { up=($6=="-"?"":$6); extra=extra sprintf("%-15s ", up); ex+=16 }
+    if (W>=110) { up=$6; if (length(up)>15) up=substr(up,1,14) "…"; up=sprintf("%*s%s", int((15-length(up))/2), "", up); extra=extra sprintf("%-15s ", up); ex+=16 }
     if (W>=150) { extra=extra sprintf("%-8s ", ($8=="-"?"":$8)); ex+=9 }
+    ecol=cU
+    if (W<110 && showc==1) { cl=$4; if (length(cl)>10) cl=substr(cl,1,9) "…"; extra=sprintf("%-10s ", cl); ex+=11; ecol=cC }
     room=W-(8+1+8+1+sw+1+5+1+cw+1)-ex-1; if (room<4) room=4
     d=$3; if (length(d)>room) d=substr(d,1,room-1) "…"
-    printf "%s%s%s %s%8s%s %s%-*s%s %s%-5s%s %s%-*s%s %s%s%s%s%s%s\n", cT,$1,R, mc,ms,R, c,sw,a,R, cY,$2,R, cC,cw,cn,R, cU,extra,R, cD,d,R }'
+    printf "%s%s%s %s%8s%s %s%-*s%s %s%-5s%s %s%-*s%s %s%s%s%s%s%s\n", cT,$1,R, mc,ms,R, c,sw,a,R, cY,$2,R, ccol,cw,cn,R, ecol,extra,R, cD,d,R }'
   nl=$(curl -s -m5 "http://$H/api/queries?length=1" | jq -r '.queries[0].time // empty'); [ -n "$nl" ] && last=$nl
   sleep 1
 done
